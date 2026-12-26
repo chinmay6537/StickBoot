@@ -26,7 +26,12 @@ An Apple silicon Mac with macOS 27.
 
 ## Build
 
-You need Apple's Command Line Tools and a `Tools` folder with the helper programs: QEMU, wimlib, NTFS-3G, e2fsprogs, mtools, xz and zstd. The scripts in `Vendor` build the file system helpers. `Scripts/bundle_libs.py Tools` copies in any Homebrew libraries they need.
+There's no ready-made app to download yet, and building takes some manual setup.
+
+1. Install Apple's Command Line Tools.
+2. Create a `Tools` folder and put these programs in it: `qemu-system-x86_64`, `qemu-img`, `wimlib-imagex`, `mkntfs`, `ntfscat`, `mke2fs`, `mtools`, `xz`, `zstd`, `ntree` and `syslinux-patch`. The last two come from the source in `Vendor`. The scripts there show the build commands used, but they expect the upstream source archives next to them, which aren't included.
+3. Run `python3 Scripts/bundle_libs.py Tools` to copy in the Homebrew libraries they need.
+4. Build the app, then run the tests:
 
 ```bash
 Scripts/build.sh
@@ -37,6 +42,18 @@ Scripts/test.sh
 ```
 
 The tests use private files and virtual disks. They never open a USB drive.
+
+## Bundled boot files
+
+`Resources` includes a few compiled boot files that StickBoot writes to sticks or uses in the virtual PC. Their source:
+
+| Files | Source |
+|---|---|
+| `edk2-x86_64-code.fd`, `bios-256k.bin`, `vgabios-stdvga.bin`, `kvmvapic.bin`, `linuxboot_dma.bin` | [QEMU 11.2.0](https://download.qemu.org/qemu-11.2.0.tar.xz), which includes EDK II and SeaBIOS |
+| `uefi-ntfs.img` | [UEFI:NTFS](https://github.com/pbatard/uefi-ntfs) |
+| `bootx64.efi`, `bootaa64.efi`, `bootia32.efi` | [uefi-md5sum](https://github.com/pbatard/uefi-md5sum) |
+| `br_*.bin`, `mbr_syslinux.bin`, `ldlinux_*`, `boot.img`, `core.img` | [Rufus](https://github.com/pbatard/rufus/tree/067e3d382aac96a122e6d7890faea751a982d010), from ms-sys, Syslinux and GRUB 2 |
+| `COMMAND.COM`, `KERNEL.SYS` | [FreeDOS 1.4](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/) |
 
 ## Credits and licence
 
