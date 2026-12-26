@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>StickBoot</string>
+<key>CFBundleIconFile</key><string>StickBoot.icns</string>
+<key>CFBundleIdentifier</key><string>io.github.chinmay6537.stickboot</string>
+<key>CFBundleName</key><string>StickBoot</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>27.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>NSHumanReadableCopyright</key><string>GPL v3 or later. Based on Rufus by Pete Batard and contributors.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>StickBoot writes to the USB sticks you choose and reads them back to check them.</string>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Disk image</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeExtensions</key><array><string>iso</string><string>img</string></array></dict></array>
+</dict></plist>

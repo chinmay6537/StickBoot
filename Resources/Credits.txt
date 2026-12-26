@@ -1,0 +1,10 @@
+StickBoot is free software under the GNU General Public License, version 3 or later. See license.txt.
+
+It is an independent Mac app. It isn't made or endorsed by the Rufus project.
+
+Rufus, by Pete Batard and contributors: media layouts, boot records, Windows setup options, UEFI:NTFS and UEFI file checking. https://github.com/pbatard/rufus
+QEMU: virtual PC and disk conversion. https://www.qemu.org
+EDK II: UEFI firmware for the virtual PC. See edk2-licenses.txt.
+wimlib, NTFS-3G, e2fsprogs, GNU mtools, Syslinux, GNU GRUB and FreeDOS: file systems, boot loaders and Windows images.
+
+Licence texts for each part are in this folder.
