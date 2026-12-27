@@ -93,7 +93,9 @@ func downloadImage(_ link:URL,_ file:URL,_ limit:Int64,_ expected:Int64?,_ check
     }
     p.waitUntilExit();try stopCheck()
     status=p.terminationStatus
-    guard transient.contains(status),attempt<11 else {break}
+    guard transient.contains(status) || status==33,attempt<11 else {break}
+    // 33: this server can't continue a partial file, so start it again.
+    if status==33 {try? fm.removeItem(at:file)}
     report("Connection lost. Trying again…",nil)
     for _ in 0..<min(30,2<<attempt)*2 {try stopCheck();Thread.sleep(forTimeInterval:0.5)}
     }

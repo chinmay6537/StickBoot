@@ -42,6 +42,19 @@ func registryID(_ id:String) throws -> UInt64 {
     guard IORegistryEntryGetRegistryEntryID(service,&result) == 0, result != 0 else {throw Failure("Cannot identify drive.")}
     return result
 }
+func wholeDisks()throws->[String] {
+    let match=IOServiceMatching("IOMedia") as NSMutableDictionary
+    match["Whole"]=true
+    var all:io_iterator_t=0
+    guard IOServiceGetMatchingServices(kIOMainPortDefault,match,&all)==0 else {throw Failure("Cannot list drives.")}
+    defer {IOObjectRelease(all)}
+    var names=[String]()
+    while case let s=IOIteratorNext(all),s != 0 {
+        if let n=IORegistryEntryCreateCFProperty(s,"BSD Name" as CFString,kCFAllocatorDefault,0)?.takeRetainedValue() as? String {names.append(n)}
+        IOObjectRelease(s)
+    }
+    return names.sorted{$0.compare($1,options:.numeric) == .orderedAscending}
+}
 struct Drive: Hashable, Identifiable {
     let removable:Bool
     let id:String, name:String, path:String, bytes:Int64, block:Int64, session:UInt64
@@ -60,8 +73,8 @@ struct Drive: Hashable, Identifiable {
     }
     static func load(_ id:String,_ fixed:Bool=false) throws -> Drive {try Drive(id,disk(id),registryID(id),fixed)}
     static func list(_ fixed:Bool=false) throws -> [Drive] {
-        let list = try info(["list","-plist","external","physical"])
-        return (list["WholeDisks"] as? [String] ?? []).compactMap {try? load($0,fixed)}
+        // Ask IOKit for the names: "diskutil list" is briefly empty whenever any disk comes or goes.
+        try wholeDisks().compactMap {id in (try? load(id,fixed)) ?? (try? load(id,fixed))}
     }
     func check() throws {
         guard try Drive.load(id,!removable) == self else {throw Failure("The USB drive changed. Refresh and select it again.")}

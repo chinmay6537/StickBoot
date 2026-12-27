@@ -20,10 +20,11 @@ func simplified(_ text:String)->String {
 }
 /// Decides what a screen means. Kept separate from the virtual PC so it can be tested with plain text.
 func readScreen(_ text:String,shell:Bool=false)->(BootOutcome,String)? {
-    let s=simplified(text)
+    // GRUB greets before it has found anything to start, so its greeting alone proves nothing.
+    let s=simplified(text).replacingOccurrences(of:simplified("welcome to grub"),with:"")
     func any(_ words:[String])->Bool {words.contains{s.contains(simplified($0))}}
     if any(["no bootable","not a bootable disk","no boot device","operating system not found","missing operating system","operating system wasn't found","bootmgr is missing","dxe failed to load","failed to boot","remove disks or other media"]) {return (.failed,"The virtual PC found nothing it could start.")}
-    if any(["needs to be repaired","0xc00000","kernel panic","grub rescue","security violation","unable to mount root","failed to load ldlinux"]) {return (.failed,"It started, then stopped with an error.")}
+    if any(["needs to be repaired","0xc00000","kernel panic","grub rescue","security violation","unable to mount root","failed to load ldlinux","need to load the kernel first","error: no such","error: unknown filesystem","error: file","command interpreter"]) {return (.failed,"It started, then stopped with an error.")}
     if any(["interactive shell"]) || text.lowercased().contains("shell>") {return shell ? (.passed,"Reached the UEFI Shell."):(.failed,"The virtual PC found nothing it could start.")}
     if any(["windows setup","install windows","install now","language to install","select language settings","keyboard or input method"]) {return (.passed,"Reached Windows Setup.")}
     if any(["gnu grub","try or install","isolinux","syslinux","boot menu","live system","automatic boot in","press enter to boot","highlighted entry will be"]) {return (.passed,"Reached the start menu.")}
@@ -144,7 +145,15 @@ struct BootCheck {
             guard let png=try? Data(contentsOf:shot),png.count>100 else {continue}
             if png==last {continue}
             last=png
-            if let (outcome,summary)=readScreen(TextReader.shared.text(png),shell:shell) {return BootResult(outcome:outcome,summary:summary,screen:png)}
+            if let (outcome,summary)=readScreen(TextReader.shared.text(png),shell:shell) {
+                // An error can follow a banner a moment later. Look once more before calling it a pass.
+                if outcome == .passed {
+                    for _ in 0..<6 {Thread.sleep(forTimeInterval:0.5);if stopFlag.isCancelled {break}}
+                    try? fm.removeItem(at:shot);command(socket,"screendump "+shot.path+" -f png")
+                    if let again=try? Data(contentsOf:shot),again.count>100,let (o,why)=readScreen(TextReader.shared.text(again),shell:shell),o == .failed {return BootResult(outcome:o,summary:why,screen:again)}
+                }
+                return BootResult(outcome:outcome,summary:summary,screen:png)
+            }
         }
         return BootResult(outcome:.unsure,summary:"It started, but didn’t reach a screen StickBoot recognises. Look at the picture.",screen:last)
     }

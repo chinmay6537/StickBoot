@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 // Each part works on private temporary files. No USB drives are opened.
 @main struct EngineTest {
     static let base=URL(fileURLWithPath:fm.currentDirectoryPath)
@@ -13,6 +14,8 @@ import Foundation
         case "inspect":try inspecting(dir)
         case "disks":try disks(dir,CommandLine.arguments[2])
         case "files":try files(dir)
+        case "words":words()
+        case "download":try downloads(dir)
         default:fatalError()
         }
         print("PASS",CommandLine.arguments.dropFirst().joined(separator:" "))
@@ -54,6 +57,50 @@ import Foundation
         ok(Set(changes.keys)==["efi/boot/bootx64.efi","bootmgr.efi","efi/microsoft/boot/fonts/segoe.ttf","sources/boot.wim"],"changed files \(changes.keys)")
         let old=try Installer(installer(dir,"old",new:false)),t2=dir.appendingPathComponent("t2");try fm.createDirectory(at:t2,withIntermediateDirectories:false)
         ok(fails("no boot files signed with the 2023",{_=try windowsChanges(o,old,t2)}),"old ISO must be refused")
+    }
+    static func words() {
+        func is_(_ t:String,_ o:BootOutcome?,shell:Bool=false) {ok(readScreen(t,shell:shell)?.0==o,"screen: "+t)}
+        is_("GRUB loading.\nWelcome to GRUB!",nil);is_("Welcome to GRUB!\nerror: no such device: 1234\ngrub rescue>",.failed)
+        is_("GNU GRUB version 2.12\nTry or Install Ubuntu",.passed);is_("Windows Setup\nLanguage to install",.passed);is_("Your PC needs to be repaired\n0xc0000225",.failed)
+        is_("Kernel panic - not syncing",.failed);is_("UEFI Interactive Shell v2.2\nShell>",.failed);is_("UEFI Interactive Shell v2.2\nShell>",.passed,shell:true)
+        is_("Booting from Hard Disk...",nil);is_("",nil);is_("FreeDOS kernel 2043\nBad or missing Command Interpreter",.failed);is_("Welcome to Alpine Linux\nlocalhost login:",.passed)
+        func part(_ c:String,_ n:String?=nil)->Info {var p:Info=["Content":c,"DeviceIdentifier":"disk9s1"];if let n {p["VolumeName"]=n};return p}
+        func text(_ p:[Info],_ a:Info?=nil)->String {describe(["Content":"GUID_partition_scheme","Partitions":p]){_ in a}}
+        let volumes:Info=["Containers":[["Volumes":[["Name":"Family","Roles":[String](),"CapacityInUse":Int64(5_000_000_000)],["Name":"Preboot","Roles":["Preboot"],"CapacityInUse":Int64(1)]]]]]
+        ok(text([part("EFI","EFI"),part("Apple_APFS")],volumes)=="“Family”, 5 GB used","APFS contents "+text([part("Apple_APFS")],volumes))
+        ok(text([part("Apple_APFS")]).contains("can’t read") && text([part("Linux Filesystem")]).contains("can’t read"),"unreadable")
+        ok(text([part("Windows_FAT_32","PHOTOS"),part("Linux")])=="“PHOTOS”, plus files this Mac can’t read","mixed");ok(describe(["Content":""]){_ in nil}=="No files found","empty")
+        ok((try? wholeDisks())?.contains("disk0")==true,"disk names")
+    }
+    /// A local HTTPS server that keeps dropping the connection, with and without support for continuing.
+    static func downloads(_ dir:URL)throws {
+        let key=dir.appendingPathComponent("k.pem").path,cert=dir.appendingPathComponent("c.pem").path
+        let conf=dir.appendingPathComponent("o.cnf");try write("[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=localhost\n[e]\nsubjectAltName=DNS:localhost\nbasicConstraints=CA:TRUE\n",conf)
+        try run("/usr/bin/openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","2","-keyout",key,"-out",cert,"-config",conf.path])
+        var body=Data((0..<3_000_000).map{UInt8(truncatingIfNeeded:$0&*31>>3)});body.replaceSubrange(32769..<32774,with:Data("CD001".utf8));let file=dir.appendingPathComponent("body");try body.write(to:file)
+        let py="""
+import http.server,ssl,sys,re
+body=open(sys.argv[3],'rb').read();drops={}
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*a):pass
+    def do_GET(self):
+        if self.path=='/page.iso':
+            self.send_response(200);self.end_headers();self.wfile.write(b'<!doctype html><html>sign in</html>');return
+        r=re.match(r'bytes=(\\d+)-',self.headers.get('Range','') or '');at=int(r[1]) if r and self.path=='/resume.iso' else 0
+        n=drops.get(self.path,0);drops[self.path]=n+1
+        self.send_response(206 if at else 200);self.send_header('Content-Length',str(len(body)-at))
+        if at:self.send_header('Content-Range','bytes %d-%d/%d'%(at,len(body)-1,len(body)))
+        self.end_headers();self.wfile.write(body[at:at+1000000] if n<2 else body[at:]);self.wfile.flush();self.close_connection=True
+s=http.server.ThreadingHTTPServer(('127.0.0.1',0),H);c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain(sys.argv[1],sys.argv[2]);s.socket=c.wrap_socket(s.socket,server_side=True)
+print(s.server_port,flush=True);s.serve_forever()
+"""
+        let p=Process(),pipe=Pipe();p.executableURL=URL(fileURLWithPath:"/usr/bin/python3");p.arguments=["-c",py,cert,key,file.path];p.standardOutput=pipe;try p.run();defer{p.terminate()}
+        let port=String(decoding:pipe.fileHandleForReading.availableData,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines);setenv("CURL_CA_BUNDLE",cert,1)
+        let sum=shaHex(SHA256.hash(data:body))
+        func get(_ path:String,_ checks:Set<String>,_ out:String)throws {try downloadImage(URL(string:"https://localhost:"+port+path)!,dir.appendingPathComponent(out),50*MiB,nil,checks,true){_,_ in}}
+        try get("/resume.iso",[sum],"a");ok(try Data(contentsOf:dir.appendingPathComponent("a"))==body,"continued download")
+        try get("/restart.iso",[sum],"b");ok(try Data(contentsOf:dir.appendingPathComponent("b"))==body,"restarted download")
+        ok(fails("mismatch"){try get("/resume.iso",[String(repeating:"0",count:64)],"c")},"wrong checksum");ok(fails("web page"){try get("/page.iso",[],"d")},"web page")
     }
     static func iso(_ root:URL,_ out:URL,_ udf:Bool=false)throws {try run("/usr/bin/hdiutil",["makehybrid",udf ? "-udf":"-iso","-joliet","-default-volume-name","TESTISO","-o",out.path,root.path])}
     static func inspecting(_ dir:URL)throws {

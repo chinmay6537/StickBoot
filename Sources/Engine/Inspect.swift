@@ -88,15 +88,34 @@ private func inspect(_ root:URL,_ r:inout Inspection)throws {
 /// What is on a stick now, so people can recognise it before erasing it.
 func contents(_ d:Drive)->String {
     guard let list=try? info(["list","-plist",d.id]),let all=(list["AllDisksAndPartitions"] as? [Info])?.first else {return "Contents unknown"}
-    let parts=(all["Partitions"] as? [Info]) ?? [all]
-    var names=[String](),used:Int64=0
+    return describe(all){try? info(["apfs","list","-plist",$0])}
+}
+/// `apfs` returns the container that lives on a partition. Its volumes aren't part of the partition list.
+func describe(_ all:Info,_ apfs:(String)->Info?)->String {
+    var parts=(all["Partitions"] as? [Info]) ?? []
+    if parts.isEmpty {
+        if (all["VolumeName"] as? String ?? "").isEmpty,["","None"].contains(all["Content"] as? String ?? "") {return "No files found"}
+        parts=[all]
+    }
+    var names=[String](),used:Int64=0,unreadable=0
+    let helpers=["EFI","Microsoft Reserved","Apple_Boot","Apple_partition_map","0xEF"]
     for p in parts {
-        guard let name=p["VolumeName"] as? String,!name.isEmpty,name != "EFI" else {continue}
+        let content=p["Content"] as? String ?? "",name=p["VolumeName"] as? String ?? ""
+        if helpers.contains(content) || name=="EFI" {continue}
+        if content.hasPrefix("Apple_APFS"),let id=p["DeviceIdentifier"] as? String {
+            let volumes=(apfs(id)?["Containers"] as? [Info])?.first?["Volumes"] as? [Info] ?? []
+            if volumes.isEmpty {unreadable+=1}
+            for v in volumes where !(v["Roles"] as? [String] ?? []).contains(where:{["Preboot","Recovery","VM","Update"].contains($0)}) {
+                names.append("“"+(v["Name"] as? String ?? "Untitled")+"”");used+=v["CapacityInUse"] as? Int64 ?? 0
+            }
+            continue
+        }
+        if name.isEmpty {unreadable+=1;continue}
         names.append("“"+name+"”")
         if let mount=p["MountPoint"] as? String,let v=try? URL(fileURLWithPath:mount).resourceValues(forKeys:[.volumeTotalCapacityKey,.volumeAvailableCapacityKey]) {
             used+=Int64((v.volumeTotalCapacity ?? 0)-(v.volumeAvailableCapacity ?? 0))
         }
     }
-    if names.isEmpty {return "No readable files"}
-    return names.joined(separator:", ")+(used>0 ? ", \(sizeText(used)) used":"")
+    if names.isEmpty {return unreadable>0 ? "May have files this Mac can’t read":"No files found"}
+    return names.joined(separator:", ")+(used>0 ? ", \(sizeText(used)) used":"")+(unreadable>0 ? ", plus files this Mac can’t read":"")
 }

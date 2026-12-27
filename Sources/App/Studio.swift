@@ -50,6 +50,9 @@ final class Studio:ObservableObject {
     @Published var expected=""
     @Published var log=""
     @Published var stopping=false
+    /// Replaced in tests, which have no USB sticks to write to.
+    var write:(Drive,URL?,Options,@escaping Report,@escaping (URL?)throws->Void)throws->Void={try execute($0,$1,$2,$3,check:$4)}
+    private let stopped=Flag()
     private var session:DASession?
     private var pending:DispatchWorkItem?
     private let scanner=DispatchQueue(label:"sticks")
@@ -134,7 +137,6 @@ final class Studio:ObservableObject {
         switch r.kind {
         case .windows:
             setMode(.installer)
-            if r.tooBigForFAT {options.fs="NTFS"}
         case .linux:setMode(r.hybrid ? .exact:.files)
         case .disk,.other:setMode(.exact)
         }
@@ -152,7 +154,10 @@ final class Studio:ObservableObject {
 
     // MARK: Choices
 
-    var modes:[WriteMode] {
+    /// An ISO without a disk boot sector can't start from USB when it is copied exactly.
+    var exactWorks:Bool {image?.pathExtension.lowercased() != "iso" || inspection?.hybrid==true}
+    var modes:[WriteMode] {allModes.filter{$0 != .exact || exactWorks || allModes==[.exact]}}
+    private var allModes:[WriteMode] {
         switch inspection?.kind {
         case .windows:return inspection?.arm==true && inspection?.intel==false ? [.installer,.exact]:[.installer,.portable,.exact]
         case .linux:return inspection?.liveFiles==true ? [.exact,.files,.persistent]:[.exact,.files]
@@ -174,6 +179,7 @@ final class Studio:ObservableObject {
         options.bios=false;options.legacy=false;options.cluster=0;options.fs="FAT32"
         options.gpt=options.windows
         options.label=options.windows ? "WINSETUP":(image?.lastPathComponent.lowercased().hasPrefix("uefi-shell")==true ? "UEFI_SHELL":"LIVE")
+        if m == .installer,inspection?.tooBigForFAT==true {options.fs="NTFS"}
         if m == .portable {options.fs="NTFS";selected=[];loadEditions()}
         if m != .installer {options.newBootFiles=false}
     }
@@ -204,6 +210,8 @@ final class Studio:ObservableObject {
     /// Plain-language Secure Boot expectations for the current choices.
     var secureBoot:(good:Bool,text:String)? {
         guard make == .image,let r=inspection,r.kind == .windows || r.kind == .linux else {return nil}
+        // NTFS sticks and start-up file checks begin with a loader signed for other makers' software.
+        if r.signer != .unsigned,mode != .exact,options.fs=="NTFS" || options.validation {return (true,"Signed for Secure Boot. Some laptops need “Allow third-party UEFI CA” turned on.")}
         if options.newBootFiles {return (true,"Uses the 2023 certificate. PCs that haven’t received it from Windows Update will refuse this stick.")}
         switch r.signer {
         case .windows2023:return (true,"Signed with the 2023 certificate. PCs that haven’t received it from Windows Update will refuse this stick.")
@@ -219,6 +227,7 @@ final class Studio:ObservableObject {
         if make == .image {
             if inspecting {return "Checking the image…"}
             if image==nil {return "Choose an image to start."}
+            if mode == .exact,!exactWorks,!options.ffu {return "This ISO isn’t made to start a PC from USB."}
         }
         if make == .msdos,options.dosSource==nil {return "Choose your MS-DOS files."}
         if chosen.isEmpty {return sticks.isEmpty ? "Plug in a USB stick.":"Choose at least one USB stick."}
@@ -242,19 +251,18 @@ final class Studio:ObservableObject {
         guard !needsTyping || typed.lowercased()=="erase" else {return}
         panel=nil
         let o=options,source=make == .image ? image:nil,found=inspection
-        jobs=chosen.map{Job(stick:$0)};phase = .working;stopping=false
+        jobs=chosen.map{Job(stick:$0)};phase = .working;stopping=false;stopped.on=false
         let wantsCheck=bootCheck && make != .empty && o.deployment==nil
         let list=jobs.map(\.stick)
         DispatchQueue.global(qos:.userInitiated).async {
-            var stopped=false
             for stick in list {
-                if stopped {self.edit(stick.id){$0.state = .cancelled;$0.text="Not started. Nothing was erased."};continue}
-                stopFlag=Progress(totalUnitCount:1)
+                if self.stopped.on {self.edit(stick.id){$0.state = .cancelled;$0.text="Not started. Nothing was erased."};continue}
+                stopFlag=Progress(totalUnitCount:1);if self.stopped.on {stopFlag.cancel()}
                 self.edit(stick.id){$0.state = .working;$0.text="Starting…"}
                 let report:Report={text,part in self.edit(stick.id){$0.text=text;$0.progress=part}}
                 do {
-                    try execute(stick.drive,source,o,report) {written in
-                        guard wantsCheck else {return}
+                    try self.write(stick.drive,source,o,report) {written in
+                        guard wantsCheck,!self.stopped.on else {return}
                         self.edit(stick.id){$0.checking=true}
                         let result=Self.check(stick.drive,written,o,found,source,report)
                         self.edit(stick.id){$0.boot=result;$0.checking=false}
@@ -263,7 +271,7 @@ final class Studio:ObservableObject {
                     }
                     self.edit(stick.id){$0.state = .done;$0.text="Ready";$0.progress=1}
                 } catch {
-                    let cancelled=stopFlag.isCancelled;stopped=cancelled
+                    let cancelled=stopFlag.isCancelled
                     self.edit(stick.id){$0.state=cancelled ? .cancelled:.failed;$0.text=cancelled ? "Stopped. This stick is incomplete, so write it again before using it.":error.localizedDescription;$0.checking=false}
                 }
             }
@@ -306,7 +314,7 @@ final class Studio:ObservableObject {
             if now != before {self.log+="\(self.jobs[i].stick.drive.name) (\(id)): \(now)\n"}
         }
     }
-    func stop() {stopping=true;stopFlag.cancel()}
+    func stop() {stopping=true;stopped.on=true;stopFlag.cancel()}
     func skipCheck() {stopFlag.cancel()}
     func again() {phase = .setup;jobs=[];selected=[];refresh()}
 
