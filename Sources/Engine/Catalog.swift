@@ -101,11 +101,11 @@ func downloadImage(_ link:URL,_ file:URL,_ limit:Int64,_ expected:Int64?,_ check
     }
     guard status==0 else {throw Failure("Download failed. Check available space and request a fresh link. curl code "+String(status))}
     let count=try fileLength(file)
-    guard count<=limit,expected==nil || count==expected else {throw Failure("Unexpected download length.")}
     let h=try FileHandle(forReadingFrom:file);defer{try? h.close()}
     let first=try h.read(upToCount:65536) ?? Data()
     let header=String(decoding:first.prefix(1024),as:UTF8.self).lowercased()
-    guard !header.contains("<html"),!header.contains("<!doctype html") else {throw Failure("Publisher returned a web page.")}
+    guard !header.contains("<html"),!header.contains("<!doctype html") else {throw Failure("The site returned a web page instead of the file. The link may have expired or need a sign-in.")}
+    guard count<=limit,expected==nil || count==expected else {throw Failure("The download is the wrong size. Try again.")}
     if iso {
         guard first.count==65536,(16...31).contains(where:{i in ["CD001","BEA01","NSR02","NSR03"].contains(String(decoding:first[(2048*i+1)..<(2048*i+6)],as:UTF8.self))}) else {throw Failure("Missing ISO or UDF signature.")}
     }
