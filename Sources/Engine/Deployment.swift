@@ -15,8 +15,9 @@ extension Options {
 }
 let GiB=1024*MiB
 func fileLength(_ u:URL)throws->Int64 {
-    let values=try u.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
-    guard values.isRegularFile==true,values.isSymbolicLink != true,let n=values.fileSize,n>0 else {throw Failure("A non-empty local file is required: "+u.lastPathComponent)}
+    // URL remembers the first size it sees, which is wrong for a file that is still growing. Ask the file system.
+    var s=stat()
+    guard lstat(u.path,&s)==0,s.st_mode & S_IFMT==S_IFREG,case let n=s.st_size,n>0 else {throw Failure("A non-empty local file is required: "+u.lastPathComponent)}
     return Int64(n)
 }
 func isolatedLocation(_ url:URL,_ drive:Drive)throws {

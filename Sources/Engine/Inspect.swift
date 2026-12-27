@@ -43,6 +43,13 @@ func inspect(_ image:URL)throws->Inspection {
         // Some Linux images only mount as a disk. The file list is still readable.
         let list=String(decoding:(try? run("/usr/bin/bsdtar",["-tf",image.path])) ?? Data(),as:UTF8.self).lowercased().components(separatedBy:"\n")
         classify(Set(list.map{$0.hasPrefix("./") ? String($0.dropFirst(2)):$0}),&r)
+        let names=list.map{$0.hasPrefix("./") ? String($0.dropFirst(2)):$0}
+        if let boot=["bootx64","bootaa64","bootia32"].first(where:{names.contains("efi/boot/"+$0+".efi")}),
+           let data=try? run("/usr/bin/bsdtar",["-xOf",image.path,"--include=*[Ee][Ff][Ii]/[Bb][Oo][Oo][Tt]/"+boot.map{"["+$0.uppercased()+String($0)+"]"}.joined()+".[Ee][Ff][Ii]"]) {
+            let file=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer {try? fm.removeItem(at:file)}
+            if (try? data.write(to:file)) != nil {r.signer=signer(file)}
+        }
     }
     if r.kind == .linux || r.kind == .other {r.title=name}
     r.detail=[r.detail,r.kind == .windows ? (r.arm && !r.intel ? "Arm":"Intel and AMD"):nil,r.kind == .linux ? "Linux or other live system":nil].compactMap{$0}.joined(separator:", ")

@@ -24,11 +24,13 @@ func readScreen(_ text:String,shell:Bool=false)->(BootOutcome,String)? {
     let s=simplified(text).replacingOccurrences(of:simplified("welcome to grub"),with:"")
     func any(_ words:[String])->Bool {words.contains{s.contains(simplified($0))}}
     if any(["no bootable","not a bootable disk","no boot device","operating system not found","missing operating system","operating system wasn't found","bootmgr is missing","dxe failed to load","failed to boot","remove disks or other media"]) {return (.failed,"The virtual PC found nothing it could start.")}
+    // A bare GRUB prompt has the same title as its menu, but means it couldn't find the menu.
+    if any(["minimal bash-like","line editing is supported"]) || text.lowercased().contains("grub>") {return (.failed,"GRUB started, but couldn’t find its menu.")}
     if any(["needs to be repaired","0xc00000","kernel panic","grub rescue","security violation","unable to mount root","failed to load ldlinux","need to load the kernel first","error: no such","error: unknown filesystem","error: file","command interpreter"]) {return (.failed,"It started, then stopped with an error.")}
     if any(["interactive shell"]) || text.lowercased().contains("shell>") {return shell ? (.passed,"Reached the UEFI Shell."):(.failed,"The virtual PC found nothing it could start.")}
     if any(["windows setup","install windows","install now","language to install","select language settings","keyboard or input method"]) {return (.passed,"Reached Windows Setup.")}
     if any(["gnu grub","try or install","isolinux","syslinux","boot menu","live system","automatic boot in","press enter to boot","highlighted entry will be"]) {return (.passed,"Reached the start menu.")}
-    if any(["freedos kernel","welcome to"]) || text.lowercased().contains("login:") {return (.passed,"The system started.")}
+    if any(["freedos kernel","welcome to","localhost login"]) || text.lowercased().contains("login:") {return (.passed,"The system started.")}
     return nil
 }
 
@@ -118,7 +120,7 @@ struct BootCheck {
         var args=["-L",resources.path,"-machine",uefi ? "q35,accel=tcg":"pc,accel=tcg","-cpu","max","-smp","2","-m",String(memory),"-display","none","-vga","std","-nodefaults","-no-user-config","-nic","none","-serial","none","-parallel","none","-monitor","unix:"+socket+",server=on,wait=off"]
         if uefi {args+=["-drive","if=pflash,unit=0,format=raw,readonly=on,file="+comma(asset("edk2-x86_64-code.fd").path)]}
         args+=["-device","qemu-xhci"]
-        if let image {args+=["-drive","if=none,id=stick,format=raw,snapshot=on,file="+comma(image.path)]}
+        if let image {args+=["-drive","if=none,id=stick,format=raw,snapshot=on,file.driver=file,file.locking=off,file.filename="+comma(image.path)]}
         else {args+=["-drive","if=none,id=stick,format=raw,snapshot=on,file.driver=host_device,file.locking=off,file.filename=/dev/fd/9"]}
         args+=["-device","usb-storage,drive=stick,removable=on,bootindex=0"]
         let p=Process()

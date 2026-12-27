@@ -4,7 +4,7 @@ A Mac app that makes bootable USB sticks for PCs, then checks that they start.
 
 ![StickBoot with a Windows 11 image](docs/windows.png)
 
-**Status: early.** The write, read-back and boot-check code is tested on virtual disks. It hasn't been tested on a physical USB stick or a real PC yet. Back up anything important first.
+**Status: early.** It hasn't been tested on a physical USB stick, a real PC or a full Windows ISO yet. On virtual disks, Alpine Linux starts to its login screen on UEFI and BIOS, FreeDOS and the UEFI Shell start, and the Windows stick layouts start a small test program. Back up anything important first.
 
 ## What it does
 

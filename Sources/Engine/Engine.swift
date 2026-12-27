@@ -81,9 +81,9 @@ struct Drive: Hashable, Identifiable {
     }
 }
 func imageSize(_ url:URL) throws -> Int64 {
-    let values = try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.volumeIsInternalKey])
-    guard values.isRegularFile == true,values.volumeIsInternal == true,let n = values.fileSize,n > 0 else {throw Failure("Choose a nonempty image saved on your Mac’s internal disk.")}
-    return Int64(n)
+    let real=url.resolvingSymlinksInPath()
+    guard try real.resourceValues(forKeys:[.volumeIsInternalKey]).volumeIsInternal==true else {throw Failure("Choose an image saved on your Mac’s internal disk.")}
+    return try fileLength(real)
 }
 func quoted(_ s:String) -> String { "'" + s.replacingOccurrences(of:"'",with:"'\\''") + "'" }
 func rawScript(_ drive:Drive,_ url:URL,_ n:Int64,operation:String) -> String {

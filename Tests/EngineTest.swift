@@ -63,7 +63,7 @@ import CryptoKit
         is_("GRUB loading.\nWelcome to GRUB!",nil);is_("Welcome to GRUB!\nerror: no such device: 1234\ngrub rescue>",.failed)
         is_("GNU GRUB version 2.12\nTry or Install Ubuntu",.passed);is_("Windows Setup\nLanguage to install",.passed);is_("Your PC needs to be repaired\n0xc0000225",.failed)
         is_("Kernel panic - not syncing",.failed);is_("UEFI Interactive Shell v2.2\nShell>",.failed);is_("UEFI Interactive Shell v2.2\nShell>",.passed,shell:true)
-        is_("Booting from Hard Disk...",nil);is_("",nil);is_("FreeDOS kernel 2043\nBad or missing Command Interpreter",.failed);is_("Welcome to Alpine Linux\nlocalhost login:",.passed)
+        is_("GNU GRUB version 2.16\nMinimal BASH-like line editing is supported.\ngrub>",.failed);is_("Booting from Hard Disk...",nil);is_("",nil);is_("FreeDOS kernel 2043\nBad or missing Command Interpreter",.failed);is_("Welcome to Alpine Linux\nlocalhost login:",.passed)
         func part(_ c:String,_ n:String?=nil)->Info {var p:Info=["Content":c,"DeviceIdentifier":"disk9s1"];if let n {p["VolumeName"]=n};return p}
         func text(_ p:[Info],_ a:Info?=nil)->String {describe(["Content":"GUID_partition_scheme","Partitions":p]){_ in a}}
         let volumes:Info=["Containers":[["Volumes":[["Name":"Family","Roles":[String](),"CapacityInUse":Int64(5_000_000_000)],["Name":"Preboot","Roles":["Preboot"],"CapacityInUse":Int64(1)]]]]]
@@ -97,8 +97,9 @@ print(s.server_port,flush=True);s.serve_forever()
         let p=Process(),pipe=Pipe();p.executableURL=URL(fileURLWithPath:"/usr/bin/python3");p.arguments=["-c",py,cert,key,file.path];p.standardOutput=pipe;try p.run();defer{p.terminate()}
         let port=String(decoding:pipe.fileHandleForReading.availableData,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines);setenv("CURL_CA_BUNDLE",cert,1)
         let sum=shaHex(SHA256.hash(data:body))
-        func get(_ path:String,_ checks:Set<String>,_ out:String)throws {try downloadImage(URL(string:"https://localhost:"+port+path)!,dir.appendingPathComponent(out),50*MiB,nil,checks,true){_,_ in}}
-        try get("/resume.iso",[sum],"a");ok(try Data(contentsOf:dir.appendingPathComponent("a"))==body,"continued download")
+        var seen=Set<String>()
+        func get(_ path:String,_ checks:Set<String>,_ out:String)throws {try downloadImage(URL(string:"https://localhost:"+port+path)!,dir.appendingPathComponent(out),50*MiB,Int64(body.count),checks,true){t,_ in seen.insert(t)}}
+        try get("/resume.iso",[sum],"a");ok(try Data(contentsOf:dir.appendingPathComponent("a"))==body,"continued download");ok(seen.filter{$0.hasPrefix("Downloading")}.count>1,"progress must move \(seen)")
         try get("/restart.iso",[sum],"b");ok(try Data(contentsOf:dir.appendingPathComponent("b"))==body,"restarted download")
         ok(fails("mismatch"){try get("/resume.iso",[String(repeating:"0",count:64)],"c")},"wrong checksum");ok(fails("web page"){try get("/page.iso",[],"d")},"web page")
     }
